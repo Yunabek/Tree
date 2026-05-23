@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Дерево решений</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
+*{box-sizing:border-box;margin:0;padding:0;}
+:root{
+  --bg:#111318;--hdr:#1a1d26;--brd:#2c3040;
+  --acc:#f0c040;--ok:#4ade80;--err:#f87171;--lnk:#60a5fa;
+  --txt:#e2e4ee;--muted:#6b7280;--node:#1e2230;--nbrd:#353b52;
+  --NW:140px; --NH:90px; --GAP:60px;
+}
+html,body{height:100%;overflow:hidden;font-family:'Inter',sans-serif;background:var(--bg);color:var(--txt);touch-action:none;user-select:none;}
+
+/* ── Header ── */
+header{height:44px;background:var(--hdr);border-bottom:1px solid var(--brd);display:flex;align-items:center;padding:0 10px;gap:8px;flex-shrink:0;z-index:100;}
+header h1{font-size:12px;font-weight:600;color:var(--acc);flex:1;letter-spacing:.04em;}
+.hbtn{background:none;border:1px solid var(--brd);color:var(--muted);font-size:10px;padding:4px 8px;border-radius:6px;cursor:pointer;font-family:inherit;white-space:nowrap;}
+.hbtn.danger{border-color:rgba(248,113,113,.4);color:var(--err);}
+.hbtn.acc{border-color:rgba(240,192,64,.3);color:var(--acc);}
+select.hbtn{background:var(--hdr);appearance:none;padding-right:6px;}
+
+/* ── Canvas ── */
+#wrap{position:relative;overflow:hidden;height:calc(100vh - 44px);width:100%;}
+#world{position:absolute;transform-origin:0 0;will-change:transform;}
+svg#svgl{position:absolute;top:0;left:0;overflow:visible;pointer-events:none;}
+#nl{position:absolute;top:0;left:0;}
+
+/* ── Node ── */
+.node{
+  position:absolute;
+  width:var(--NW);
+  background:var(--node);
+  border:1.5px solid var(--nbrd);
+  border-radius:10px;
+  display:flex;flex-direction:column;
+  transition:border-color .15s,box-shadow .15s;
+  z-index:3;
+}
+.node.sn{border-color:var(--ok);}
+.node.fn{border-color:var(--err);}
+.node.csrc{border-color:var(--lnk);box-shadow:0 0 0 2px rgba(96,165,250,.2);}
+.node.ctgt{border-color:#a78bfa;cursor:crosshair;}
+
+/* drag handle bar at top */
+.drag-handle{
+  height:14px;
+  background:rgba(255,255,255,.04);
+  border-radius:8px 8px 0 0;
+  display:flex;align-items:center;justify-content:center;
+  cursor:grab;flex-shrink:0;
+}
+.drag-handle:active{cursor:grabbing;}
+.drag-handle-line{width:36px;height:3px;background:rgba(255,255,255,.18);border-radius:2px;}
+
+/* node header */
+.nh{display:flex;align-items:center;justify-content:space-between;padding:2px 6px 0;min-height:22px;}
+.nlbl{font-size:9px;font-weight:600;letter-spacing:.07em;color:var(--muted);text-transform:uppercase;flex:1;}
+.n-minus,.n-plus,.n-dots{
+  width:18px;height:18px;border:none;font-size:13px;line-height:1;
+  border-radius:4px;cursor:pointer;display:flex;align-items:center;justify-content:center;
+  flex-shrink:0;font-family:inherit;
+}
+.n-minus{background:rgba(248,113,113,.1);color:var(--err);margin-right:2px;}
+.n-plus{background:rgba(240,192,64,.12);color:var(--acc);}
+.n-dots{background:rgba(255,255,255,.05);color:var(--muted);margin-left:2px;}
+.n-minus:active,.n-plus:active,.n-dots:active{transform:scale(.88);}
+
+.ntxt{
+  background:transparent;border:none;outline:none;
+  color:var(--txt);font-family:inherit;font-size:12px;
+  padding:4px 8px 8px;resize:none;line-height:1.4;
+  min-height:48px;width:100%;cursor:text;text-align:center;
+}
+
+/* dropdown */
+.ndrop{
+  position:absolute;right:0;top:26px;
+  background:#252836;border:1px solid var(--brd);border-radius:8px;
+  min-width:130px;z-index:999;overflow:hidden;
+  box-shadow:0 6px 20px rgba(0,0,0,.5);display:none;
+}
+.ndrop button{
+  display:block;width:100%;text-align:left;padding:8px 12px;
+  background:none;border:none;color:var(--txt);font-size:12px;
+  cursor:pointer;font-family:inherit;border-bottom:1px solid rgba(255,255,255,.04);
+}
+.ndrop button:last-child{border-bottom:none;}
+.ndrop button:hover{background:rgba(255,255,255,.06);}
+.ndrop button.ok{color:var(--ok);}
+.ndrop button.er{color:var(--err);}
+.ndrop button.lk{color:var(--lnk);}
+.ndrop button.dl{color:var(--err);opacity:.7;}
+
+/* SVG edges */
+.eline{stroke:var(--nbrd);stroke-width:1.8;fill:none;}
+.eline.success{stroke:var(--ok);}
+.eline.fail{stroke:var(--err);}
+.eline.connect{stroke:var(--lnk);}
+.edelbtn{cursor:pointer;pointer-events:all;}
+
+/* connect hint */
+#chint{
+  position:fixed;bottom:10px;left:50%;transform:translateX(-50%);
+  background:rgba(96,165,250,.12);border:1px solid rgba(96,165,250,.35);
+  color:#93c5fd;font-size:11px;padding:5px 14px;border-radius:20px;
+  display:none;z-index:500;pointer-events:none;
+}
+#chint.show{display:block;}
+
+/* zoom buttons */
+#zctrl{position:fixed;bottom:14px;right:12px;display:flex;flex-direction:column;gap:5px;z-index:300;}
+.zbtn{width:32px;height:32px;background:var(--hdr);border:1px solid var(--brd);color:var(--txt);font-size:15px;border-radius:8px;cursor:pointer;display:flex;align-items:center;justify-content:center;}
+
+/* modal */
+#moverlay{position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:600;display:none;align-items:center;justify-content:center;}
+#moverlay.open{display:flex;}
+#mbox{background:#1e2230;border:1px solid var(--brd);border-radius:14px;padding:18px;width:270px;display:flex;flex-direction:column;gap:10px;}
+#mbox h2{font-size:13px;color:var(--acc);}
+#mbox input,#mbox select{background:#111318;border:1px solid var(--brd);border-radius:6px;color:var(--txt);font-family:inherit;font-size:13px;padding:8px 10px;width:100%;outline:none;}
+.mbtns{display:flex;gap:8px;}
+.mbtns .hbtn{flex:1;text-align:center;}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="appTitle">⬡ ДЕРЕВО РЕШЕНИЙ</h1>
+  <select class="hbtn" id="langSel" onchange="changeLang(this.value)">
+    <option value="ru">🇷🇺 RU</option>
+    <option value="en">🇬🇧 EN</option>
+    <option value="tr">🇹🇷 TR</option>
+  </select>
+  <button class="hbtn acc" onclick="openSaveModal()" id="btnSave">💾 Сохранить</button>
+  <button class="hbtn acc" onclick="openLoadModal()" id="btnOpen">📂 Открыть</button>
+  <button class="hbtn danger" onclick="clearAll()" id="btnReset">✕ Сброс</button>
+</header>
+
+<div id="wrap">
+  <div id="world">
+    <svg id="svgl"><defs>
+      <marker id="ar" markerWidth="7" markerHeight="5" refX="7" refY="2.5" orient="auto"><polygon points="0 0,7 2.5,0 5" fill="#353b52"/></marker>
+      <marker id="ar-s" markerWidth="7" markerHeight="5" refX="7" refY="2.5" orient="auto"><polygon points="0 0,7 2.5,0 5" fill="#4ade80"/></marker>
+      <marker id="ar-f" markerWidth="7" markerHeight="5" refX="7" refY="2.5" orient="auto"><polygon points="0 0,7 2.5,0 5" fill="#f87171"/></marker>
+      <marker id="ar-c" markerWidth="7" markerHeight="5" refX="7" refY="2.5" orient="auto"><polygon points="0 0,7 2.5,0 5" fill="#60a5fa"/></marker>
+    </defs><g id="eg"></g></svg>
+    <div id="nl"></div>
+  </div>
+</div>
+<div id="chint">Нажмите на целевой узел</div>
+<div id="zctrl">
+  <button class="zbtn" onclick="doZoom(1.2)">+</button>
+  <button class="zbtn" onclick="doZoom(0.8)">−</button>
+  <button class="zbtn" onclick="resetView()" style="font-size:10px">⌂</button>
+</div>
+
+<!-- Modal -->
+<div id="moverlay">
+  <div id="mbox">
+    <h2 id="mtitle">Сохранить</h2>
+    <div id="mbody"></div>
+    <div class="mbtns">
+      <button class="hbtn" onclick="closeModal()" id="mcancel">Отмена</button>
+      <button class="hbtn acc" id="mok">OK</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════
+// I18N
+// ══════════════════════════════════════════════
+const LANG = {
+  ru:{
+    title:'⬡ ДЕРЕВО РЕШЕНИЙ', save:'💾 Сохранить', open:'📂 Открыть', reset:'✕ Сброс',
+    addBranch:'Добавить ветку', menu:'Меню', connect:'⇌ Связать', success:'✓ Успех',
+    fail:'✗ Провал', del:'🗑 Удалить', start:'СТАРТ', sn:'УСПЕХ', fn:'ПРОВАЛ',
+    placeholder:'Текст...', connectHint:'Нажмите на целевой узел',
+    saveTitle:'Сохранить проект', saveLbl:'Название:', loadTitle:'Открыть проект',
+    loadEmpty:'Нет сохранённых проектов.', cancel:'Отмена', ok:'OK', clear:'Очистить всё?',
+    noProj:'Нет проектов', delProj:'Удалить', openProj:'Открыть'
+  },
+  en:{
+    title:'⬡ DECISION TREE', save:'💾 Save', open:'📂 Open', reset:'✕ Reset',
+    addBranch:'Add branch', menu:'Menu', connect:'⇌ Connect', success:'✓ Success',
+    fail:'✗ Fail', del:'🗑 Delete', start:'START', sn:'SUCCESS', fn:'FAILURE',
+    placeholder:'Text...', connectHint:'Tap target node',
+    saveTitle:'Save project', saveLbl:'Name:', loadTitle:'Open project',
+    loadEmpty:'No saved projects.', cancel:'Cancel', ok:'OK', clear:'Clear all?',
+    noProj:'No projects', delProj:'Delete', openProj:'Open'
+  },
+  tr:{
+    title:'⬡ KARAR AĞACI', save:'💾 Kaydet', open:'📂 Aç', reset:'✕ Sıfırla',
+    addBranch:'Dal ekle', menu:'Menü', connect:'⇌ Bağla', success:'✓ Başarı',
+    fail:'✗ Başarısız', del:'🗑 Sil', start:'BAŞLANGIÇ', sn:'BAŞARI', fn:'BAŞARISIZ',
+    placeholder:'Metin...', connectHint:'Hedef düğüme dokunun',
+    saveTitle:'Projeyi kaydet', saveLbl:'Ad:', loadTitle:'Proje aç',
+    loadEmpty:'Kayıtlı proje yok.', cancel:'İptal', ok:'Tamam', clear:'Tümünü sil?',
+    noProj:'Proje yok', delProj:'Sil', openProj:'Aç'
+  }
+};
+let lang='ru';
+function t(k){return LANG[lang][k]||k;}
+function changeLang(l){
+  lang=l;
+  document.getElementById('appTitle').textContent=t('title');
+  document.getElementById('btnSave').textContent=t('save');
+  document.getElementById('btnOpen').textContent=t('open');
+  document.getElementById('btnReset').textContent=t('reset');
+  document.getElementById('chint').textContent=t('connectHint');
+  // update all nodes
+  Object.keys(nodes).forEach(id=>refreshNodeUI(id));
+}
+
+// ══════════════════════════════════════════════
+// State
+// ══════════════════════════════════════════════
+let nodes={}, edges=[], nc=0;
+let scale=1, tx=0, ty=0;
+let dragging=null, dragOX=0, dragOY=0, didDrag=false, dragHandle=false;
+let panning=false, panSX=0, panSY=0, panTX=0, panTY=0;
+let pinching=false, pinchD0=0, pinchS0=1, pinchMX=0, pinchMY=0, pinchTX=0, pinchTY=0;
+let connectMode=false, connectSrc=null;
+let openDropId=null;
+const NW=140, NH=90, GAP=60;
+
+// shared outcome nodes
+let sharedSuccess=null, sharedFail=null;
+
+// ══════════════════════════════════════════════
+// Init
+// ══════════════════════════════════════════════
+window.addEventListener('DOMContentLoaded',()=>{
+  const w=document.getElementById('wrap');
+  tx=w.clientWidth/2-NW/2; ty=w.clientHeight/2-NH/2;
+  setTransform(tx,ty,scale);
+  createNode(0,0,'',{type:'start'});
+  updateEdges();
+});
+
+// ══════════════════════════════════════════════
+// Transform
+// ══════════════════════════════════════════════
+function setTransform(x,y,s){
+  tx=x;ty=y;scale=s;
+  document.getElementById('world').style.transform=`translate(${x}px,${y}px) scale(${s})`;
+}
+function doZoom(f){
+  const wrap=document.getElementById('wrap');
+  const cx=wrap.clientWidth/2,cy=wrap.clientHeight/2;
+  const ns=Math.min(Math.max(scale*f,0.15),4);
+  setTransform(cx-(cx-tx)*(ns/scale),cy-(cy-ty)*(ns/scale),ns);
+  updateEdges();
+}
+function resetView(){
+  const w=document.getElementById('wrap');
+  setTransform(w.clientWidth/2-NW/2,w.clientHeight/2-NH/2,1);
+  updateEdges();
+}
+
+// ══════════════════════════════════════════════
+// Layout helpers
+// ══════════════════════════════════════════════
+// Get all direct children of a node
+function childrenOf(id){return edges.filter(e=>e.from===id).map(e=>e.to);}
+// Get parent
+function parentOf(id){const e=edges.find(e=>e.to===id);return e?e.from:null;}
+
+// Auto-layout: position children of 'pid' in a row below parent
+function layoutChildren(pid){
+  const kids=childrenOf(pid);
+  if(!kids.length)return;
+  const parent=nodes[pid];
+  const total=kids.length;
+  const rowW=total*(NW+GAP)-GAP;
+  kids.forEach((kid,i)=>{
+    const nx=parent.x - rowW/2 + i*(NW+GAP);
+    const ny=parent.y + NH + GAP;
+    nodes[kid].x=nx;
+    nodes[kid].y=ny;
+    const el=document.getElementById(kid);
+    if(el){el.style.left=nx+'px';el.style.top=ny+'px';}
+    layoutChildren(kid); // recurse
+  });
+}
+
+// Resolve overlaps globally (simple force-like pass)
+function resolveOverlaps(){
+  const ids=Object.keys(nodes);
+  for(let iter=0;iter<5;iter++){
+    for(let i=0;i<ids.length;i++){
+      for(let j=i+1;j<ids.length;j++){
+        const a=nodes[ids[i]],b=nodes[ids[j]];
+        const dx=b.x-a.x,dy=b.y-a.y;
+        const minX=NW+GAP/2,minY=NH+GAP/2;
+        if(Math.abs(dx)<minX&&Math.abs(dy)<minY){
+          const pushX=(minX-Math.abs(dx))/2+1;
+          const pushY=(minY-Math.abs(dy))/2+1;
+          if(Math.abs(dx)<=Math.abs(dy)){
+            // push horizontally
+            const dir=dx>=0?1:-1;
+            b.x+=pushX*dir; a.x-=pushX*dir;
+          } else {
+            const dir=dy>=0?1:-1;
+            b.y+=pushY*dir; a.y-=pushY*dir;
+          }
+          const elA=document.getElementById(ids[i]);
+          const elB=document.getElementById(ids[j]);
+          if(elA){elA.style.left=a.x+'px';elA.style.top=a.y+'px';}
+          if(elB){elB.style.left=b.x+'px';elB.style.top=b.y+'px';}
+        }
+      }
+    }
+  }
+}
+
+function autoLayout(){
+  // find roots (no parent)
+  const allIds=Object.keys(nodes);
+  const roots=allIds.filter(id=>!parentOf(id));
+  roots.forEach(rid=>layoutChildren(rid));
+  resolveOverlaps();
+}
+
+// ══════════════════════════════════════════════
+// Create node
+// ══════════════════════════════════════════════
+function createNode(x,y,text,opts={}){
+  const id='n'+(++nc);
+  const type=opts.type||'normal';
+  nodes[id]={id,x,y,text:text||'',type};
+  renderNode(id);
+  return id;
+}
+
+function refreshNodeUI(id){
+  const el=document.getElementById(id);
+  if(!el)return;
+  const node=nodes[id];
+  const lblMap={start:t('start'),success:t('sn'),fail:t('fn'),normal:''};
+  el.querySelector('.nlbl').textContent=lblMap[node.type]||'';
+  el.querySelector('.ntxt').placeholder=t('placeholder');
+  el.querySelector('.n-plus').title=t('addBranch');
+  el.querySelector('.n-dots').title=t('menu');
+  const drop=el.querySelector('.ndrop');
+  drop.querySelectorAll('button')[0].textContent=t('connect');
+  drop.querySelectorAll('button')[1].textContent=t('success');
+  drop.querySelectorAll('button')[2].textContent=t('fail');
+  drop.querySelectorAll('button')[3].textContent=t('del');
+}
+
+function renderNode(id){
+  const node=nodes[id];
+  const el=document.createElement('div');
+  const lblMap={start:t('start'),success:t('sn'),fail:t('fn'),normal:''};
+  el.className='node'+(node.type==='success'?' sn':node.type==='fail'?' fn':'');
+  el.id=id;
+  el.style.left=node.x+'px';
+  el.style.top=node.y+'px';
+
+  el.innerHTML=`
+    <div class="drag-handle"><div class="drag-handle-line"></div></div>
+    <div class="nh">
+      <span class="nlbl">${lblMap[node.type]||''}</span>
+      <button class="n-minus" title="−">−</button>
+      <button class="n-plus" title="${t('addBranch')}">+</button>
+      <button class="n-dots" title="${t('menu')}">⋮</button>
+    </div>
+    <textarea class="ntxt" placeholder="${t('placeholder')}">${node.text}</textarea>
+    <div class="ndrop">
+      <button class="lk">${t('connect')}</button>
+      <button class="ok">${t('success')}</button>
+      <button class="er">${t('fail')}</button>
+      <button class="dl">${t('del')}</button>
+    </div>`;
+
+  const ta=el.querySelector('.ntxt');
+  ta.addEventListener('input',e=>{nodes[id].text=e.target.value;});
+  ta.addEventListener('pointerdown',e=>e.stopPropagation());
+
+  // drag handle
+  const dh=el.querySelector('.drag-handle');
+  dh.addEventListener('pointerdown',e=>{
+    e.stopPropagation();
+    startNodeDrag(e,id,true);
+  });
+
+  // − remove last child
+  el.querySelector('.n-minus').addEventListener('pointerdown',e=>{
+    e.stopPropagation();
+    removeLastChild(id);
+  });
+  // + add branch
+  el.querySelector('.n-plus').addEventListener('pointerdown',e=>{
+    e.stopPropagation();
+    addOneBranch(id);
+  });
+  // ⋮ menu
+  el.querySelector('.n-dots').addEventListener('pointerdown',e=>{
+    e.stopPropagation();
+    toggleDrop(id);
+  });
+  // dropdown
+  const drop=el.querySelector('.ndrop');
+  drop.querySelector('.lk').addEventListener('pointerdown',e=>{e.stopPropagation();closeDrop();startConnect(id);});
+  drop.querySelector('.ok').addEventListener('pointerdown',e=>{e.stopPropagation();closeDrop();addOutcomeNode(id,'success');});
+  drop.querySelector('.er').addEventListener('pointerdown',e=>{e.stopPropagation();closeDrop();addOutcomeNode(id,'fail');});
+  drop.querySelector('.dl').addEventListener('pointerdown',e=>{e.stopPropagation();closeDrop();deleteNode(id);});
+
+  // node drag (body)
+  el.addEventListener('pointerdown',e=>startNodeDrag(e,id,false));
+
+  // connect target
+  el.addEventListener('pointerup',e=>{
+    if(connectMode&&connectSrc&&connectSrc!==id&&!didDrag){
+      finishConnect(id);
+    }
+  });
+
+  document.getElementById('nl').appendChild(el);
+}
+
+// ══════════════════════════════════════════════
+// Dropdown
+// ══════════════════════════════════════════════
+function toggleDrop(id){
+  if(openDropId===id){closeDrop();return;}
+  closeDrop();
+  openDropId=id;
+  document.getElementById(id).querySelector('.ndrop').style.display='block';
+}
+function closeDrop(){
+  if(openDropId){
+    const el=document.getElementById(openDropId);
+    if(el)el.querySelector('.ndrop').style.display='none';
+    openDropId=null;
+  }
+}
+
+// ══════════════════════════════════════════════
+// Branch logic
+// ══════════════════════════════════════════════
+function addOneBranch(fromId){
+  const parent=nodes[fromId];
+  const newId=createNode(parent.x, parent.y+NH+GAP,'');
+  edges.push({from:fromId,to:newId,type:'normal'});
+  autoLayout();
+  updateEdges();
+}
+
+function removeLastChild(fromId){
+  const kids=childrenOf(fromId);
+  if(!kids.length)return;
+  const lastKid=kids[kids.length-1];
+  // recursively remove
+  removeSubtree(lastKid);
+  autoLayout();
+  updateEdges();
+}
+
+function removeSubtree(id){
+  childrenOf(id).forEach(kid=>removeSubtree(kid));
+  edges=edges.filter(e=>e.from!==id&&e.to!==id);
+  delete nodes[id];
+  const el=document.getElementById(id);
+  if(el)el.remove();
+  if(sharedSuccess===id)sharedSuccess=null;
+  if(sharedFail===id)sharedFail=null;
+}
+
+// Shared outcome nodes: success/fail
+function addOutcomeNode(fromId,type){
+  let sharedId = type==='success'?sharedSuccess:sharedFail;
+  if(sharedId && nodes[sharedId]){
+    // connect to existing shared node
+    const already=edges.find(e=>e.from===fromId&&e.to===sharedId);
+    if(!already)edges.push({from:fromId,to:sharedId,type});
+    autoLayout();
+    updateEdges();
+    return;
+  }
+  // create new shared node
+  const parent=nodes[fromId];
+  const newId=createNode(parent.x,parent.y+NH+GAP,'',{type});
+  edges.push({from:fromId,to:newId,type});
+  if(type==='success')sharedSuccess=newId;
+  else sharedFail=newId;
+  autoLayout();
+  updateEdges();
+}
+
+// ══════════════════════════════════════════════
+// Connect
+// ══════════════════════════════════════════════
+function startConnect(id){
+  if(connectMode&&connectSrc===id){cancelConnect();return;}
+  connectMode=true;connectSrc=id;
+  document.querySelectorAll('.node').forEach(el=>{
+    el.classList.remove('csrc','ctgt');
+    if(el.id===id)el.classList.add('csrc');
+    else el.classList.add('ctgt');
+  });
+  document.getElementById('chint').classList.add('show');
+}
+function finishConnect(toId){
+  // simple connect with default type
+  edges.push({from:connectSrc,to:toId,type:'connect'});
+  updateEdges();
+  cancelConnect();
+}
+function cancelConnect(){
+  connectMode=false;connectSrc=null;
+  document.querySelectorAll('.node').forEach(el=>el.classList.remove('csrc','ctgt'));
+  document.getElementById('chint').classList.remove('show');
+}
+
+// ══════════════════════════════════════════════
+// Delete node
+// ══════════════════════════════════════════════
+function deleteNode(id){
+  removeSubtree(id);
+  autoLayout();
+  updateEdges();
+}
+
+// ══════════════════════════════════════════════
+// Clear all
+// ══════════════════════════════════════════════
+function clearAll(){
+  if(!confirm(t('clear')))return;
+  Object.keys(nodes).forEach(id=>{
+    const el=document.getElementById(id);if(el)el.remove();
+  });
+  nodes={};edges=[];nc=0;sharedSuccess=null;sharedFail=null;
+  document.getElementById('eg').innerHTML='';
+  const w=document.getElementById('wrap');
+  tx=w.clientWidth/2-NW/2;ty=w.clientHeight/2-NH/2;
+  setTransform(tx,ty,1);scale=1;
+  createNode(0,0,'',{type:'start'});
+  updateEdges();
+}
+
+// ══════════════════════════════════════════════
+// Save / Load
+// ══════════════════════════════════════════════
+function getSavedProjects(){
+  try{return JSON.parse(localStorage.getItem('dt_projects')||'{}');}catch{return{};}
+}
+function setSavedProjects(obj){localStorage.setItem('dt_projects',JSON.stringify(obj));}
+
+function openSaveModal(){
+  document.getElementById('mtitle').textContent=t('saveTitle');
+  document.getElementById('mbody').innerHTML=`
+    <label style="font-size:11px;color:var(--muted)">${t('saveLbl')}</label>
+    <input id="sname" type="text" placeholder="Project 1" style="margin-top:4px">`;
+  document.getElementById('mcancel').textContent=t('cancel');
+  document.getElementById('mok').textContent=t('ok');
+  document.getElementById('mok').onclick=()=>{
+    const name=document.getElementById('sname').value.trim();
+    if(!name)return;
+    const projs=getSavedProjects();
+    projs[name]={nodes,edges,nc,sharedSuccess,sharedFail,lang};
+    setSavedProjects(projs);
+    closeModal();
+  };
+  openModal();
+}
+
+function openLoadModal(){
+  const projs=getSavedProjects();
+  const keys=Object.keys(projs);
+  document.getElementById('mtitle').textContent=t('loadTitle');
+  let html='';
+  if(!keys.length){
+    html=`<p style="font-size:12px;color:var(--muted)">${t('loadEmpty')}</p>`;
+  } else {
+    keys.forEach(k=>{
+      html+=`<div style="display:flex;gap:6px;margin-bottom:6px;align-items:center">
+        <span style="flex:1;font-size:12px">${k}</span>
+        <button class="hbtn acc" onclick="loadProject('${k}')">${t('openProj')}</button>
+        <button class="hbtn danger" onclick="deleteProject('${k}')">${t('delProj')}</button>
+      </div>`;
+    });
+  }
+  document.getElementById('mbody').innerHTML=html;
+  document.getElementById('mcancel').textContent=t('cancel');
+  document.getElementById('mok').style.display='none';
+  openModal();
+}
+
+function loadProject(name){
+  const projs=getSavedProjects();
+  const p=projs[name];
+  if(!p)return;
+  // clear current
+  Object.keys(nodes).forEach(id=>{const el=document.getElementById(id);if(el)el.remove();});
+  document.getElementById('eg').innerHTML='';
+  nodes=p.nodes;edges=p.edges;nc=p.nc;
+  sharedSuccess=p.sharedSuccess||null;sharedFail=p.sharedFail||null;
+  if(p.lang){lang=p.lang;document.getElementById('langSel').value=lang;}
+  // re-render all nodes
+  Object.keys(nodes).forEach(id=>renderNode(id));
+  updateEdges();
+  closeModal();
+  document.getElementById('mok').style.display='';
+}
+
+function deleteProject(name){
+  const projs=getSavedProjects();
+  delete projs[name];
+  setSavedProjects(projs);
+  openLoadModal();
+}
+
+// ══════════════════════════════════════════════
+// Modal helpers
+// ══════════════════════════════════════════════
+function openModal(){document.getElementById('moverlay').classList.add('open');}
+function closeModal(){document.getElementById('moverlay').classList.remove('open');}
+document.getElementById('moverlay').addEventListener('pointerdown',e=>{if(e.target===e.currentTarget)closeModal();});
+
+// ══════════════════════════════════════════════
+// Edges
+// ══════════════════════════════════════════════
+function updateEdges(){
+  const g=document.getElementById('eg');
+  g.innerHTML='';
+  edges.forEach((edge,idx)=>{
+    const f=nodes[edge.from],t2=nodes[edge.to];
+    if(!f||!t2)return;
+    const x1=f.x+NW/2,y1=f.y+NH/2;
+    const x2=t2.x+NW/2,y2=t2.y+NH/2;
+    const dx=x2-x1,dy=y2-y1,len=Math.sqrt(dx*dx+dy*dy)||1;
+    const ex2=x2-(dx/len)*72,ey2=y2-(dy/len)*45;
+    const cx2=(x1+x2)/2,cy2=(y1+y2)/2-20;
+    const mMap={normal:'url(#ar)',success:'url(#ar-s)',fail:'url(#ar-f)',connect:'url(#ar-c)'};
+    const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+    path.setAttribute('d',`M${x1},${y1} Q${cx2},${cy2} ${ex2},${ey2}`);
+    path.setAttribute('class','eline '+(edge.type||''));
+    path.setAttribute('marker-end',mMap[edge.type||'normal']||mMap.normal);
+    g.appendChild(path);
+    // × delete button
+    const mx=(x1+cx2+ex2)/3,my=(y1+cy2+ey2)/3;
+    const c=document.createElementNS('http://www.w3.org/2000/svg','circle');
+    c.setAttribute('cx',mx);c.setAttribute('cy',my);c.setAttribute('r',7);
+    c.setAttribute('fill','#1e2230');c.setAttribute('stroke','#353b52');c.setAttribute('stroke-width','1.2');
+    c.classList.add('edelbtn');
+    c.addEventListener('click',()=>{edges.splice(idx,1);updateEdges();});
+    const xt=document.createElementNS('http://www.w3.org/2000/svg','text');
+    xt.setAttribute('x',mx);xt.setAttribute('y',my+3.5);
+    xt.setAttribute('text-anchor','middle');xt.setAttribute('font-size','9');
+    xt.setAttribute('fill','#f87171');xt.setAttribute('pointer-events','none');
+    xt.textContent='×';
+    g.appendChild(c);g.appendChild(xt);
+  });
+}
+
+// ══════════════════════════════════════════════
+// Node drag
+// ══════════════════════════════════════════════
+function startNodeDrag(e,id,fromHandle){
+  if(!fromHandle&&(e.target.tagName==='TEXTAREA'||e.target.tagName==='BUTTON'))return;
+  if(connectMode)return;
+  dragging=id;didDrag=false;dragHandle=fromHandle;
+  const node=nodes[id];
+  dragOX=e.clientX/scale-node.x;
+  dragOY=e.clientY/scale-node.y;
+  document.getElementById(id).style.zIndex=10;
+  e.stopPropagation();
+}
+
+// ══════════════════════════════════════════════
+// Pointer events
+// ══════════════════════════════════════════════
+let activePointers={};
+const wrap=document.getElementById('wrap');
+
+wrap.addEventListener('pointerdown',e=>{
+  activePointers[e.pointerId]={x:e.clientX,y:e.clientY};
+  const count=Object.keys(activePointers).length;
+  if(count===2){
+    pinching=true;panning=false;dragging=null;
+    const pts=Object.values(activePointers);
+    pinchD0=Math.hypot(pts[1].x-pts[0].x,pts[1].y-pts[0].y);
+    pinchMX=(pts[0].x+pts[1].x)/2;
+    pinchMY=(pts[0].y+pts[1].y)/2;
+    pinchS0=scale;pinchTX=tx;pinchTY=ty;
+  } else if(count===1&&!dragging){
+    panning=true;
+    panSX=e.clientX;panSY=e.clientY;panTX=tx;panTY=ty;
+  }
+});
+
+wrap.addEventListener('pointermove',e=>{
+  if(activePointers[e.pointerId])activePointers[e.pointerId]={x:e.clientX,y:e.clientY};
+
+  if(pinching){
+    const pts=Object.values(activePointers);
+    if(pts.length<2)return;
+    const d=Math.hypot(pts[1].x-pts[0].x,pts[1].y-pts[0].y);
+    const ns=Math.min(Math.max(pinchS0*(d/pinchD0),0.15),4);
+    const nx=pinchMX-(pinchMX-pinchTX)*(ns/pinchS0);
+    const ny=pinchMY-(pinchMY-pinchTY)*(ns/pinchS0);
+    setTransform(nx,ny,ns);updateEdges();
+    return;
+  }
+  if(dragging){
+    didDrag=true;
+    const node=nodes[dragging];if(!node)return;
+    node.x=e.clientX/scale-dragOX;
+    node.y=e.clientY/scale-dragOY;
+    const el=document.getElementById(dragging);
+    if(el){el.style.left=node.x+'px';el.style.top=node.y+'px';}
+    updateEdges();return;
+  }
+  if(panning&&Object.keys(activePointers).length===1){
+    setTransform(panTX+(e.clientX-panSX),panTY+(e.clientY-panSY),scale);
+    updateEdges();
+  }
+},{passive:false});
+
+wrap.addEventListener('pointerup',e=>{
+  delete activePointers[e.pointerId];
+  if(Object.keys(activePointers).length<2)pinching=false;
+  if(dragging){
+    const el=document.getElementById(dragging);
+    if(el)el.style.zIndex=3;
+    dragging=null;
+  }
+  panning=false;
+});
+wrap.addEventListener('pointercancel',e=>{
+  delete activePointers[e.pointerId];
+  pinching=false;panning=false;dragging=null;
+});
+
+wrap.addEventListener('pointerdown',e=>{
+  if(!e.target.closest('.node')){closeDrop();if(connectMode)cancelConnect();}
+},{capture:false});
+
+wrap.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const f=e.deltaY<0?1.1:0.9;
+  const rect=wrap.getBoundingClientRect();
+  const mx=e.clientX-rect.left,my=e.clientY-rect.top;
+  const ns=Math.min(Math.max(scale*f,0.15),4);
+  setTransform(mx-(mx-tx)*(ns/scale),my-(my-ty)*(ns/scale),ns);
+  updateEdges();
+},{passive:false});
+</script>
+</body>
+</html>
